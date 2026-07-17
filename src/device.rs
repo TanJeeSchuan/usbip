@@ -433,6 +433,12 @@ impl UsbDevice {
                                         desc.resize(setup_packet.length as usize, 0);
                                     }
                                     Ok(desc)
+                                } else if index == 0xEE {
+                                    // Windows probes this reserved index for the legacy
+                                    // Microsoft OS descriptor. This server cannot encode a
+                                    // control-pipe STALL yet, so complete the absent optional
+                                    // descriptor as an empty compatibility response.
+                                    Ok(vec![])
                                 } else {
                                     Err(std::io::Error::new(
                                         std::io::ErrorKind::InvalidInput,
@@ -610,5 +616,34 @@ mod test {
             .await;
 
         assert!(res.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_absent_microsoft_os_descriptor_probe_returns_empty() {
+        setup_test_logger();
+        let device = UsbDevice::new(0);
+        let res = device
+            .handle_urb(
+                UsbEndpoint {
+                    address: 0x80, // IN
+                    attributes: EndpointAttributes::Control as u8,
+                    max_packet_size: EP0_MAX_PACKET_SIZE,
+                    interval: 0,
+                },
+                None,
+                18,
+                SetupPacket {
+                    request_type: 0b10000000,
+                    request: StandardRequest::GetDescriptor as u8,
+                    value: ((DescriptorType::String as u16) << 8) | 0xEE,
+                    index: 0,
+                    length: 18,
+                },
+                &[],
+            )
+            .await
+            .unwrap();
+
+        assert!(res.is_empty());
     }
 }
